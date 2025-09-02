@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>FastAPI Video Streaming</title>
+    <meta content="width=device-width, initial-scale=1" name="viewport">
+    <link href="https://vjs.zencdn.net/8.6.1/video-js.css" rel="stylesheet" />
+    <script src="https://vjs.zencdn.net/8.6.1/video.min.js" defer></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <style>
+        body {
+            background-color: #151515;
+            color: aliceblue;
+            font-family: 'PT Serif', serif;
+        }
+
+        h1 {
+            text-align: center;
+        }
+        
+        .upload-section {
+            text-align: center;
+            margin: 20px;
+            padding: 20px;
+            border: 2px dashed #666;
+            border-radius: 10px;
+        }
+        
+        .upload-section input[type="file"] {
+            margin: 10px;
+            padding: 10px;
+        }
+        
+        .upload-section button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px;
+        }
+        
+        .upload-section button:hover {
+            background-color: #45a049;
+        }
+        
+        #result {
+            margin: 20px;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        
+        .success {
+            background-color: #4CAF50;
+        }
+        
+        .error {
+            background-color: #f44336;
+        }
+    </style>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        #video-container {
+            position: relative;
+            width: 70%;
+            max-width: 100%;
+            height: 75vh;
+            margin: 0 auto;
+        }
+
+        #video-player {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+    <br><br>
+    <h1>{{title}}</h1>
+    
+    <div class="upload-section">
+        <h3>Upload Video</h3>
+        <input type="file" id="videoFile" accept="video/*" />
+        <button onclick="uploadVideo()">Upload Video</button>
+        <div id="result"></div>
+    </div>
+    
+    <div id="video-container">
+        <video id="video-player" class="video-js" preload="none" controls muted="muted"
+            style="position: relative; margin-left: auto; margin-right: auto; display: block" poster="" data-setup='{
+             "playbackRates": [1, 1.25, 1.5, 2, 5],
+             "controlBar": {
+               "skipButtons": {
+                 "backward": 10,
+                 "forward": 10
+               }
+             }
+           }' 
+           >
+            <source id="video-source" type="video/mp4" src="http://127.0.0.1:8000/stream-video" />
+        </video>
+    </div>
+
+    <script>
+        async function calculateMD5(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const arrayBuffer = e.target.result;
+                    const wordArray = CryptoJS.lib.WordArray.create(arrayBuffer);
+                    const hash = CryptoJS.MD5(wordArray);
+                    resolve(hash.toString());
+                };
+                reader.onerror = reject;
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        async function uploadVideo() {
+            const fileInput = document.getElementById('videoFile');
+            const resultDiv = document.getElementById('result');
+            
+            if (!fileInput.files[0]) {
+                resultDiv.innerHTML = '<div class="error">Please select a video file</div>';
+                return;
+            }
+            
+            const file = fileInput.files[0];
+            
+            try {
+                // Calculate MD5 on client side
+                const clientMD5 = await calculateMD5(file);
+                
+                // Create FormData
+                const formData = new FormData();
+                formData.append('video', file);
+                
+                // Upload to server with MD5 in headers
+                const response = await fetch('/upload-video', {
+                    method: 'POST',
+                    headers: {
+                        'X-Client-MD5': clientMD5
+                    },
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.is_corrupted) {
+                    resultDiv.innerHTML = `<div class="error">File corrupted! Client MD5: ${result.client_md5}, Server MD5: ${result.server_md5}</div>`;
+                } else {
+                    resultDiv.innerHTML = `<div class="success">Upload successful! MD5 verified: ${result.server_md5}</div>`;
+                }
+                
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Upload failed: ${error.message}</div>`;
+            }
+        }
+    </script>
+
+</body>
+
+</html>
